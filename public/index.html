@@ -33,17 +33,22 @@ dialog{border:0;padding:0;background:#000;color:#fff;width:100vw;height:100dvh;m
 #stage>img{cursor:zoom-in}
 #stage>img.full{max-width:none;max-height:none;cursor:zoom-out}
 #close{position:fixed;top:12px;right:16px;background:#000c;color:#fff}
+#tip,#cap{position:fixed;max-width:min(320px,90vw);background:var(--card);color:var(--ink);border:2px solid var(--win);border-radius:8px;padding:8px 12px;font-size:16px;overflow-wrap:anywhere}
+#tip{pointer-events:none;z-index:1}
+#cap{bottom:12px;left:50%;transform:translateX(-50%);width:max-content;margin:0}
+#tip[hidden],#cap[hidden]{display:none}
 </style>
 </head>
 <body>
 <header>
-  <h1>Contest bracket</h1>
+  <h1>Конкурс мемов в канале TMem::TMem() 2026</h1>
   <button id="out" aria-label="Zoom out">−</button>
   <button id="in" aria-label="Zoom in">+</button>
   <button id="fit">Show all</button>
 </header>
 <main id="view"><div id="board">Loading bracket…</div></main>
-<dialog id="box"><div id="stage"></div><button id="close">Close</button></dialog>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="box"><div id="stage"></div><p id="cap" hidden></p><button id="close">Close</button></dialog>
 <script>
 const $ = s => document.querySelector(s);
 const view = $('#view'), board = $('#board'), box = $('#box'), stage = $('#stage');
@@ -64,7 +69,19 @@ function el(tag, cls, text) {
   return e;
 }
 
-function entry(name, winner) {
+const tip = $('#tip');
+const hideTip = () => tip.hidden = true;
+function showTip(b, text) {
+  tip.textContent = text;
+  tip.hidden = false;
+  const r = b.getBoundingClientRect();
+  const left = r.left + r.width / 2 - tip.offsetWidth / 2;
+  tip.style.left = Math.max(8, Math.min(left, innerWidth - tip.offsetWidth - 8)) + 'px';
+  const below = r.bottom + 8;
+  tip.style.top = (below + tip.offsetHeight < innerHeight ? below : Math.max(8, r.top - tip.offsetHeight - 8)) + 'px';
+}
+
+function entry(name, winner, answer) {
   if (!name) return el('div', 'entry empty', '?');
   const b = el('button', 'entry');
   if (winner) b.classList.add(name === winner ? 'win' : 'lose');
@@ -72,11 +89,18 @@ function entry(name, winner) {
   const img = el('img');
   img.src = src(name); img.alt = name;
   b.append(img);
-  b.onclick = () => open(name);
+  b.onclick = () => { hideTip(); open(name, answer); };
+  if (answer) {
+    b.onpointerenter = e => { if (e.pointerType === 'mouse') showTip(b, answer); };
+    b.onfocus = () => { if (b.matches(':focus-visible')) showTip(b, answer); };
+    b.onpointerleave = b.onblur = hideTip;
+  }
   return b;
 }
 
-function open(name) {
+function open(name, answer) {
+  $('#cap').textContent = answer || '';
+  $('#cap').hidden = !answer;
   let m;
   if (videos[name]) {
     m = el('video');
@@ -110,7 +134,8 @@ async function build() {
       const bye = i + 1 === slots.length;
       const pair = bye ? [slots[i]] : [slots[i], slots[i + 1]];
       const winner = bye ? pair[0] : pair.find(n => n && won.has(n));
-      matches.push({pair, winner, q: bye ? 'Advances without a match' : qs[i / 2]});
+      const [q, ...answers] = (qs[i / 2] || '').split('|').map(s => s.trim());
+      matches.push({pair, winner, q: bye ? 'Advances without a match' : q, answers: bye ? [] : answers});
     }
     rounds.push(matches);
     slots = matches.map(m => m.winner);
@@ -122,7 +147,7 @@ async function build() {
     m.el = el('div', 'match');
     if (m.q) m.el.append(el('p', 'q', m.q));
     const p = el('div', 'pair');
-    p.append(...m.pair.map(n => entry(n, m.winner)));
+    p.append(...m.pair.map((n, i) => entry(n, m.winner, m.answers?.[i])));
     m.el.append(p);
     board.append(m.el);
   }));
@@ -158,7 +183,10 @@ async function build() {
 // Pan and zoom
 let x = 0, y = 0, k = 1, moved = false;
 const pointers = new Map();
-const draw = () => board.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+const draw = () => {
+  hideTip();
+  board.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+};
 function zoom(f, cx = view.clientWidth / 2, cy = view.clientHeight / 2) {
   const n = Math.min(4, Math.max(.05, k * f));
   x = cx - (cx - x) * n / k;
